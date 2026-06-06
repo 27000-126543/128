@@ -1,13 +1,47 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, AreaChart, Area } from 'recharts';
 import { TrendingUp, TrendingDown, DollarSign, FlaskConical, Package, AlertTriangle, FileCheck, Calendar, Filter } from 'lucide-react';
-import { useStore } from '../store/useStore';
 import StatCard from '../components/StatCard';
 import ProgressBar from '../components/ProgressBar';
+import { rndAPI, productionAPI, qualityAPI, deviationAPI, reportAPI } from '../services/api';
+import type { RnDProject, ProductionBatch, QualityTest, Deviation, DailyReport } from '../types';
 
 const Analytics: React.FC = () => {
-  const { rndProjects, productionBatches, qualityTests, deviations, dailyReports } = useStore();
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | '90d' | '1y'>('30d');
+  const [loading, setLoading] = useState(true);
+  const [rndProjects, setRndProjects] = useState<RnDProject[]>([]);
+  const [productionBatches, setProductionBatches] = useState<ProductionBatch[]>([]);
+  const [qualityTests, setQualityTests] = useState<QualityTest[]>([]);
+  const [deviations, setDeviations] = useState<Deviation[]>([]);
+  const [dailyReports, setDailyReports] = useState<DailyReport[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const [projects, batches, tests, devs, reports] = await Promise.all([
+          rndAPI.getAll(),
+          productionAPI.getAll(),
+          qualityAPI.getAll(),
+          deviationAPI.getAll(),
+          reportAPI.getAll(),
+        ]);
+        setRndProjects(projects);
+        setProductionBatches(batches);
+        setQualityTests(tests);
+        setDeviations(devs);
+        setDailyReports(reports);
+      } catch (err) {
+        setError('加载数据失败，请刷新页面重试');
+        console.error('Failed to fetch analytics data:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
 
   const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
@@ -21,7 +55,10 @@ const Analytics: React.FC = () => {
 
   const getQualityTrendData = () => {
     if (dailyReports.length > 0) {
-      return dailyReports[0].details.qualityTrend;
+      return dailyReports.slice(0, 7).reverse().map(r => ({
+        date: r.reportDate.slice(5),
+        passRate: Number(r.passRate.toFixed(1)),
+      }));
     }
     return [
       { date: '06-01', passRate: 95.0 },
@@ -105,7 +142,70 @@ const Analytics: React.FC = () => {
 
   const budget = getBudgetUsage();
   const qualityStats = getQualityStats();
-  const avgPassRate = Math.round(productionBatches.filter(b => b.status !== 'rejected').length / productionBatches.length * 100);
+  const avgPassRate = productionBatches.length > 0
+    ? Math.round(productionBatches.filter(b => b.status !== 'rejected').length / productionBatches.length * 100)
+    : 0;
+
+  const SkeletonCard = () => (
+    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 animate-pulse">
+      <div className="h-4 bg-gray-200 rounded w-24 mb-4" />
+      <div className="h-8 bg-gray-200 rounded w-16 mb-2" />
+      <div className="h-3 bg-gray-200 rounded w-20" />
+    </div>
+  );
+
+  const SkeletonChart = () => (
+    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 animate-pulse">
+      <div className="h-5 bg-gray-200 rounded w-48 mb-4" />
+      <div className="h-80 bg-gray-100 rounded" />
+    </div>
+  );
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex flex-wrap justify-between items-center gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">分析报表</h1>
+            <p className="text-gray-600 mt-1">查看研发项目进度、预算使用率和生产合格率对比分析</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <SkeletonCard />
+          <SkeletonCard />
+          <SkeletonCard />
+          <SkeletonCard />
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <SkeletonChart />
+          <SkeletonChart />
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex flex-wrap justify-between items-center gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">分析报表</h1>
+            <p className="text-gray-600 mt-1">查看研发项目进度、预算使用率和生产合格率对比分析</p>
+          </div>
+        </div>
+        <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-center">
+          <AlertTriangle className="w-12 h-12 text-red-400 mx-auto mb-3" />
+          <p className="text-red-600 font-medium">{error}</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-4 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+          >
+            刷新重试
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">

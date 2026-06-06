@@ -1,33 +1,48 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Package, Clock, AlertTriangle, CheckCircle, Play, Circle, ListTodo, AlertCircle, Download, Lock, Unlock } from 'lucide-react';
-import { useStore } from '../store/useStore';
+import { productionAPI, rndAPI, qualityAPI, deviationAPI } from '../services/api';
+import type { ProductionBatch, RnDProject, QualityTest, Deviation } from '../types';
 import StatusBadge from '../components/StatusBadge';
 import ProgressBar from '../components/ProgressBar';
 
 const ProductionDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { productionBatches, rndProjects, getQualityTestsByBatchId, getDeviationsByBatchId, updateProductionBatch } = useStore();
+  const [batch, setBatch] = useState<ProductionBatch | null>(null);
+  const [project, setProject] = useState<RnDProject | null>(null);
+  const [qualityTests, setQualityTests] = useState<QualityTest[]>([]);
+  const [deviations, setDeviations] = useState<Deviation[]>([]);
+  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'process' | 'material' | 'quality' | 'deviation'>('process');
 
-  const batch = productionBatches.find(b => b.id === id);
-  const qualityTests = getQualityTestsByBatchId(id || '');
-  const deviations = getDeviationsByBatchId(id || '');
-
-  if (!batch) {
-    return (
-      <div className="text-center py-12">
-        <AlertCircle className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-        <p className="text-gray-500 mb-4">未找到该批次信息</p>
-        <button onClick={() => navigate('/production')} className="text-primary-600 hover:underline">
-          返回生产列表
-        </button>
-      </div>
-    );
-  }
-
-  const project = rndProjects.find(p => p.id === batch.projectId);
+  useEffect(() => {
+    const fetchData = async () => {
+      if (!id) return;
+      
+      try {
+        setLoading(true);
+        const [batchData, qualityData, deviationData] = await Promise.all([
+          productionAPI.getById(id),
+          qualityAPI.getAll(),
+          deviationAPI.getAll(),
+        ]);
+        
+        setBatch(batchData);
+        
+        const projectData = await rndAPI.getById(batchData.projectId);
+        setProject(projectData);
+        
+        setQualityTests(qualityData.filter(qt => qt.batchId === id));
+        setDeviations(deviationData.filter(d => d.batchId === id));
+      } catch (error) {
+        console.error('Failed to fetch production detail data:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, [id]);
 
   const getStepStatusIcon = (status: string) => {
     switch (status) {
@@ -45,13 +60,94 @@ const ProductionDetail: React.FC = () => {
     }
   };
 
-  const completedSteps = batch.processSteps.filter(s => s.status === 'completed').length;
-  const totalSteps = batch.processSteps.length;
+  const completedSteps = batch?.processSteps.filter(s => s.status === 'completed').length || 0;
+  const totalSteps = batch?.processSteps.length || 0;
   const processProgress = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0;
 
-  const handleToggleLock = () => {
-    updateProductionBatch(batch.id, { isLocked: !batch.isLocked });
+  const handleToggleLock = async () => {
+    if (!batch) return;
+    
+    try {
+      const updatedBatch = await productionAPI.update(batch.id, { isLocked: !batch.isLocked });
+      setBatch(updatedBatch);
+    } catch (error) {
+      console.error('Failed to toggle lock status:', error);
+    }
   };
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex items-center gap-4">
+          <button className="flex items-center gap-2 text-gray-600 hover:text-gray-900">
+            <ArrowLeft className="w-5 h-5" />
+            返回
+          </button>
+        </div>
+
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden animate-pulse">
+          <div className="p-6 border-b border-gray-100">
+            <div className="flex flex-wrap justify-between items-start gap-4">
+              <div>
+                <div className="h-8 bg-gray-200 rounded w-48 mb-3" />
+                <div className="h-5 bg-gray-200 rounded w-64" />
+              </div>
+              <div className="flex gap-3">
+                <div className="h-10 w-24 bg-gray-200 rounded-lg" />
+                <div className="h-10 w-28 bg-gray-200 rounded-lg" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="bg-gray-50 p-4 rounded-lg">
+                  <div className="h-4 bg-gray-200 rounded w-16 mb-2" />
+                  <div className="h-5 bg-gray-200 rounded w-24" />
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-6">
+              <div className="flex justify-between items-center mb-2">
+                <div className="h-4 bg-gray-200 rounded w-20" />
+                <div className="h-4 bg-gray-200 rounded w-24" />
+              </div>
+              <div className="h-3 bg-gray-200 rounded w-full" />
+            </div>
+          </div>
+
+          <div className="border-b border-gray-200">
+            <nav className="flex space-x-8 px-6">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="py-4 px-1 border-b-2 border-transparent">
+                  <div className="h-4 bg-gray-200 rounded w-20" />
+                </div>
+              ))}
+            </nav>
+          </div>
+
+          <div className="p-6">
+            <div className="h-6 bg-gray-200 rounded w-32 mb-6" />
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-24 bg-gray-200 rounded-lg mb-4" />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!batch) {
+    return (
+      <div className="text-center py-12">
+        <AlertCircle className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+        <p className="text-gray-500 mb-4">未找到该批次信息</p>
+        <button onClick={() => navigate('/production')} className="text-primary-600 hover:underline">
+          返回生产列表
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">

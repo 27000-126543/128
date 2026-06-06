@@ -1,14 +1,36 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { FileText, Search, CheckCircle, AlertCircle, Clock, Globe, Download } from 'lucide-react';
-import { useStore } from '../store/useStore';
+import { registrationAPI, rndAPI } from '../services/api';
+import type { Registration, RnDProject } from '../types';
 import StatusBadge from '../components/StatusBadge';
 import StatCard from '../components/StatCard';
 import ProgressBar from '../components/ProgressBar';
 
 const RegistrationList: React.FC = () => {
-  const { registrations, rndProjects } = useStore();
+  const [registrations, setRegistrations] = useState<Registration[]>([]);
+  const [rndProjects, setRndProjects] = useState<RnDProject[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        const [regs, projects] = await Promise.all([
+          registrationAPI.getAll(),
+          rndAPI.getAll(),
+        ]);
+        setRegistrations(regs);
+        setRndProjects(projects);
+      } catch (error) {
+        console.error('Failed to fetch registration data:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
 
   const getProjectName = (projectId: string) => {
     return rndProjects.find(p => p.id === projectId)?.projectName || '-';
@@ -51,6 +73,62 @@ const RegistrationList: React.FC = () => {
       default: return priority;
     }
   };
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex justify-between items-center">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">注册申报管理</h1>
+            <p className="text-gray-600 mt-1">管理药品注册申报材料完整性检查和申报国家推荐</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="bg-white rounded-xl p-6 border border-gray-200 animate-pulse">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-gray-200 rounded-lg" />
+                <div className="flex-1">
+                  <div className="h-4 bg-gray-200 rounded w-20 mb-2" />
+                  <div className="h-6 bg-gray-200 rounded w-12" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="flex-1 h-10 bg-gray-200 rounded-lg animate-pulse" />
+          <div className="w-40 h-10 bg-gray-200 rounded-lg animate-pulse" />
+        </div>
+
+        {[1, 2].map((i) => (
+          <div key={i} className="bg-white rounded-xl border border-gray-200 overflow-hidden animate-pulse">
+            <div className="p-6 border-b border-gray-100">
+              <div className="h-6 bg-gray-200 rounded w-48 mb-4" />
+              <div className="h-4 bg-gray-200 rounded w-64 mb-2" />
+              <div className="h-4 bg-gray-200 rounded w-32" />
+            </div>
+            <div className="p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div>
+                <div className="h-4 bg-gray-200 rounded w-24 mb-4" />
+                {[1, 2, 3].map((j) => (
+                  <div key={j} className="h-14 bg-gray-200 rounded-lg mb-2" />
+                ))}
+              </div>
+              <div>
+                <div className="h-4 bg-gray-200 rounded w-24 mb-4" />
+                {[1, 2].map((j) => (
+                  <div key={j} className="h-16 bg-gray-200 rounded-lg mb-3" />
+                ))}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">

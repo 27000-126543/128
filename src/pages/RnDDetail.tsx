@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  FlaskConical,
   ArrowLeft,
   Download,
   FileSearch,
@@ -33,18 +32,82 @@ import {
   Tooltip,
   Cell,
 } from 'recharts';
-import { useStore } from '../store/useStore';
+import { rndAPI } from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import ProgressBar from '../components/ProgressBar';
+import type { RnDProject, PatentCheck } from '../types';
 
 export default function RnDDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { getProjectById, getPatentCheckByProjectId, addNotification } = useStore();
+  const [loading, setLoading] = useState(true);
+  const [project, setProject] = useState<RnDProject | null>(null);
+  const [patentCheck, setPatentCheck] = useState<PatentCheck | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'patent' | 'risk'>('overview');
 
-  const project = getProjectById(id || '');
-  const patentCheck = getPatentCheckByProjectId(id || '');
+  useEffect(() => {
+    const fetchData = async () => {
+      if (!id) return;
+      try {
+        setLoading(true);
+        const [projectData, patentChecksData] = await Promise.all([
+          rndAPI.getById(id),
+          rndAPI.getPatentChecks(id),
+        ]);
+        setProject(projectData);
+        setPatentCheck(patentChecksData[0] || null);
+      } catch (err) {
+        console.error('Failed to fetch project details:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex items-center gap-4">
+          <div className="w-10 h-10 bg-slate-200 rounded-lg animate-pulse" />
+          <div className="flex-1">
+            <div className="h-7 w-48 bg-slate-200 rounded animate-pulse mb-1" />
+            <div className="h-4 w-64 bg-slate-200 rounded animate-pulse" />
+          </div>
+          <div className="h-10 w-32 bg-slate-200 rounded animate-pulse" />
+        </div>
+        <div className="h-12 w-96 bg-slate-100 rounded-lg animate-pulse" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="card p-6 lg:col-span-2">
+            <div className="h-6 w-32 bg-slate-200 rounded animate-pulse mb-6" />
+            <div className="grid grid-cols-2 gap-6">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div key={i}>
+                  <div className="h-4 w-20 bg-slate-200 rounded animate-pulse mb-1" />
+                  <div className="h-5 w-32 bg-slate-200 rounded animate-pulse" />
+                </div>
+              ))}
+              <div className="col-span-2">
+                <div className="h-4 w-24 bg-slate-200 rounded animate-pulse mb-1" />
+                <div className="h-16 w-full bg-slate-200 rounded animate-pulse" />
+              </div>
+            </div>
+          </div>
+          <div className="space-y-6">
+            <div className="card p-6">
+              <div className="h-6 w-24 bg-slate-200 rounded animate-pulse mb-4" />
+              <div className="h-10 w-24 mx-auto bg-slate-200 rounded animate-pulse mb-4" />
+              <div className="h-6 w-full bg-slate-200 rounded animate-pulse" />
+            </div>
+            <div className="card p-6">
+              <div className="h-6 w-32 bg-slate-200 rounded animate-pulse mb-4" />
+              <div className="h-24 w-full bg-slate-100 rounded animate-pulse" />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!project) {
     return (
@@ -76,19 +139,6 @@ export default function RnDDetail() {
   ];
 
   const handleDownloadReport = () => {
-    addNotification({
-      id: `n${Date.now()}`,
-      type: 'patent_check',
-      title: '专利查重报告已生成',
-      content: `${project.drugName}的专利查重报告已生成，可下载查看。`,
-      recipient: '张伟',
-      isRead: false,
-      relatedType: 'rnd',
-      relatedId: project.id,
-      createdAt: new Date().toLocaleString('zh-CN'),
-      hasAttachment: true,
-      attachmentName: `专利查重报告_${project.drugName}.pdf`,
-    });
     alert('报告下载已开始，同时已发送通知提醒相关人员');
   };
 
@@ -103,7 +153,6 @@ export default function RnDDetail() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Header */}
       <div className="flex items-center gap-4">
         <button
           onClick={() => navigate('/rd')}
@@ -124,7 +173,6 @@ export default function RnDDetail() {
         </button>
       </div>
 
-      {/* Tabs */}
       <div className="flex gap-1 p-1 bg-slate-100 rounded-lg w-fit">
         {[
           { id: 'overview', label: '项目概览', icon: FileText },
@@ -146,10 +194,8 @@ export default function RnDDetail() {
         ))}
       </div>
 
-      {/* Overview Tab */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
-          {/* Project Info */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="card p-6 lg:col-span-2">
               <h2 className="section-title flex items-center gap-2">
@@ -187,7 +233,6 @@ export default function RnDDetail() {
             </div>
 
             <div className="space-y-6">
-              {/* Budget Card */}
               <div className="card p-6">
                 <h3 className="section-title mb-4 flex items-center gap-2">
                   <DollarSign className="w-5 h-5 text-primary-600" />
@@ -207,7 +252,6 @@ export default function RnDDetail() {
                 />
               </div>
 
-              {/* Patent Status Card */}
               <div className="card p-6">
                 <h3 className="section-title mb-4 flex items-center gap-2">
                   <FileSearch className="w-5 h-5 text-primary-600" />
@@ -247,7 +291,6 @@ export default function RnDDetail() {
             </div>
           </div>
 
-          {/* Radar Chart */}
           <div className="card p-6">
             <h2 className="section-title flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-primary-600" />
@@ -274,10 +317,8 @@ export default function RnDDetail() {
         </div>
       )}
 
-      {/* Patent Check Tab */}
       {activeTab === 'patent' && patentCheck && (
         <div className="space-y-6">
-          {/* Similarity Score */}
           <div
             className={`card p-6 border-l-4 ${
               patentCheck.similarityScore < 30
@@ -318,7 +359,6 @@ export default function RnDDetail() {
             </div>
           </div>
 
-          {/* Similarity Bar Chart */}
           <div className="card p-6">
             <h3 className="section-title flex items-center gap-2">
               <BarChart className="w-5 h-5 text-primary-600" />
@@ -348,7 +388,6 @@ export default function RnDDetail() {
             </div>
           </div>
 
-          {/* Patents List */}
           <div className="card p-6">
             <h3 className="section-title flex items-center gap-2">
               <Award className="w-5 h-5 text-primary-600" />
@@ -391,7 +430,6 @@ export default function RnDDetail() {
             </div>
           </div>
 
-          {/* Literatures List */}
           <div className="card p-6">
             <h3 className="section-title flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-primary-600" />
@@ -434,10 +472,8 @@ export default function RnDDetail() {
         </div>
       )}
 
-      {/* Risk Assessment Tab */}
       {activeTab === 'risk' && patentCheck && (
         <div className="space-y-6">
-          {/* Overall Risk */}
           <div
             className={`card p-6 border-l-4 ${
               patentCheck.riskAssessment.overallRisk === 'low'
@@ -464,7 +500,6 @@ export default function RnDDetail() {
             </div>
           </div>
 
-          {/* Risk Details */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="card p-6">
               <h3 className="section-title flex items-center gap-2">
@@ -486,7 +521,6 @@ export default function RnDDetail() {
             </div>
           </div>
 
-          {/* Suggestions */}
           <div className="card p-6">
             <h3 className="section-title flex items-center gap-2">
               <Lightbulb className="w-5 h-5 text-primary-600" />

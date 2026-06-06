@@ -1,16 +1,45 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, CheckCircle, AlertTriangle, Clock, FlaskConical, FileText, Eye, Download } from 'lucide-react';
-import { useStore } from '../store/useStore';
+import { qualityAPI, deviationAPI, productionAPI, rndAPI, notificationAPI } from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import StatCard from '../components/StatCard';
 import { useNavigate } from 'react-router-dom';
+import type { QualityTest, RnDProject, ProductionBatch, Deviation } from '../types';
 
 const QualityTestList: React.FC = () => {
-  const { qualityTests, rndProjects, productionBatches, deviations, addDeviation, updateProductionBatch, addNotification } = useStore();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [loading, setLoading] = useState(true);
+  const [qualityTests, setQualityTests] = useState<QualityTest[]>([]);
+  const [rndProjects, setRndProjects] = useState<RnDProject[]>([]);
+  const [productionBatches, setProductionBatches] = useState<ProductionBatch[]>([]);
+  const [deviations, setDeviations] = useState<Deviation[]>([]);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const [tests, projects, batches, devs] = await Promise.all([
+        qualityAPI.getAll(),
+        rndAPI.getAll(),
+        productionAPI.getAll(),
+        deviationAPI.getAll(),
+      ]);
+      setQualityTests(tests);
+      setRndProjects(projects);
+      setProductionBatches(batches);
+      setDeviations(devs);
+    } catch (error) {
+      console.error('Failed to load data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
 
   const getDrugName = (projectId: string) => {
     return rndProjects.find(p => p.id === projectId)?.drugName || '-';
@@ -20,13 +49,13 @@ const QualityTestList: React.FC = () => {
     return productionBatches.find(b => b.id === batchId)?.batchNumber || '-';
   };
 
-  const getPassRate = (test: typeof qualityTests[0]) => {
+  const getPassRate = (test: QualityTest) => {
     const passed = test.testItems.filter(i => i.result === 'pass').length;
     const total = test.testItems.length;
     return total > 0 ? Math.round((passed / total) * 100) : 0;
   };
 
-  const getFailedItems = (test: typeof qualityTests[0]) => {
+  const getFailedItems = (test: QualityTest) => {
     return test.testItems.filter(i => i.result === 'fail').length;
   };
 
@@ -48,7 +77,7 @@ const QualityTestList: React.FC = () => {
     failed: qualityTests.filter(t => t.status === 'failed').length,
   };
 
-  const handleTriggerDeviation = (test: typeof qualityTests[0]) => {
+  const handleTriggerDeviation = async (test: QualityTest) => {
     const batch = productionBatches.find(b => b.id === test.batchId);
     if (!batch) return;
 
@@ -62,7 +91,6 @@ const QualityTestList: React.FC = () => {
     const description = `${getBatchNumber(test.batchId)}批${test.testType === 'intermediate' ? '中间体' : '成品'}检验发现${failedItems.length}项指标不合格: ${failedItems.map(i => i.itemName).join(', ')}`;
 
     const newDeviation = {
-      id: `d${Date.now()}`,
       batchId: test.batchId,
       testId: test.id,
       description,
@@ -75,26 +103,73 @@ const QualityTestList: React.FC = () => {
       investigator: '赵雪',
     };
 
-    addDeviation(newDeviation);
-    updateProductionBatch(test.batchId, { isLocked: true });
+    try {
+      await deviationAPI.create(newDeviation);
+      await productionAPI.update(test.batchId, { isLocked: true });
 
-    const notification = {
-      id: `n${Date.now()}`,
-      type: 'deviation' as const,
-      title: '新偏差报告 - 质量不合格',
-      content: `${getBatchNumber(test.batchId)}批${test.testType === 'intermediate' ? '中间体' : '成品'}检验发现质量不合格，已自动锁定批次并启动偏差调查。`,
-      recipient: '赵雪',
-      isRead: false,
-      relatedType: 'deviation',
-      relatedId: newDeviation.id,
-      createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
-      hasAttachment: true,
-      attachmentName: 'OOS检验报告.pdf',
-    };
-    addNotification(notification);
+      const notification = {
+        type: 'deviation' as const,
+        title: '新偏差报告 - 质量不合格',
+        content: `${getBatchNumber(test.batchId)}批${test.testType === 'intermediate' ? '中间体' : '成品'}检验发现质量不合格，已自动锁定批次并启动偏差调查。`,
+        recipient: '赵雪',
+        isRead: false,
+        relatedType: 'deviation',
+        relatedId: '',
+        createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+        hasAttachment: true,
+        attachmentName: 'OOS检验报告.pdf',
+      };
 
-    alert('已触发偏差调查，批次已锁定');
+      try {
+        await notificationAPI.create?.(notification);
+      } catch (e) {
+        console.log('Notification API not available');
+      }
+
+      alert('已触发偏差调查，批次已锁定');
+      loadData();
+    } catch (error) {
+      console.error('Failed to trigger deviation:', error);
+      alert('触发偏差失败，请重试');
+    }
   };
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex justify-between items-center">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">质量检验管理</h1>
+            <p className="text-gray-600 mt-1">管理中间体和成品检验，自动对比标准，不合格触发偏差调查</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-white rounded-xl p-5 border border-gray-200 animate-pulse">
+              <div className="h-5 bg-gray-200 rounded w-20 mb-3"></div>
+              <div className="h-8 bg-gray-200 rounded w-12"></div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="flex-1 h-10 bg-gray-200 rounded-lg animate-pulse"></div>
+          <div className="w-32 h-10 bg-gray-200 rounded-lg animate-pulse"></div>
+          <div className="w-32 h-10 bg-gray-200 rounded-lg animate-pulse"></div>
+        </div>
+
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <div className="animate-pulse">
+            <div className="h-12 bg-gray-100"></div>
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="h-16 border-t border-gray-200"></div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">

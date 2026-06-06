@@ -1,14 +1,40 @@
-import { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Factory, Plus, Search, Filter, Download, Lock, Unlock, Clock, User, Package, FileText } from 'lucide-react';
-import { useStore } from '../store/useStore';
+import { productionAPI, rndAPI } from '../services/api';
+import type { ProductionBatch, RnDProject } from '../types';
 import StatusBadge from '../components/StatusBadge';
 
 export default function ProductionList() {
   const navigate = useNavigate();
-  const { productionBatches, getProjectById } = useStore();
+  const [productionBatches, setProductionBatches] = useState<ProductionBatch[]>([]);
+  const [rndProjects, setRndProjects] = useState<RnDProject[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        const [batches, projects] = await Promise.all([
+          productionAPI.getAll(),
+          rndAPI.getAll(),
+        ]);
+        setProductionBatches(batches);
+        setRndProjects(projects);
+      } catch (error) {
+        console.error('Failed to fetch production data:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
+
+  const getProjectById = (projectId: string) => {
+    return rndProjects.find(p => p.id === projectId);
+  };
 
   const filteredBatches = productionBatches.filter((batch) => {
     const project = getProjectById(batch.projectId);
@@ -18,6 +44,74 @@ export default function ProductionList() {
     const matchesStatus = statusFilter === 'all' || batch.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="page-title">
+              <div className="p-2 bg-primary-100 rounded-lg">
+                <Factory className="w-8 h-8 text-primary-600" />
+              </div>
+              生产批号管理
+            </h1>
+            <p className="text-slate-500">创建生产批号，查看工艺规程和物料校验</p>
+          </div>
+          <div className="h-10 w-32 bg-gray-200 rounded-lg animate-pulse" />
+        </div>
+
+        <div className="card p-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="relative flex-1 min-w-64 h-10 bg-gray-200 rounded-lg animate-pulse" />
+            <div className="w-40 h-10 bg-gray-200 rounded-lg animate-pulse" />
+            <div className="w-24 h-10 bg-gray-200 rounded-lg animate-pulse" />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="card p-4 animate-pulse">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-gray-200 rounded-lg w-10 h-10" />
+                <div>
+                  <div className="h-4 bg-gray-200 rounded w-16 mb-2" />
+                  <div className="h-6 bg-gray-200 rounded w-12" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                    <th key={i}>
+                      <div className="h-4 bg-gray-200 rounded w-16 animate-pulse" />
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <tr key={i}>
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((j) => (
+                      <td key={j}>
+                        <div className="h-4 bg-gray-200 rounded w-20 animate-pulse" />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">

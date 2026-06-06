@@ -1,16 +1,39 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, GitBranch, Clock, CheckCircle, XCircle, FileText, Eye, Edit, ArrowRight, Users, AlertTriangle, Award } from 'lucide-react';
-import { useStore } from '../store/useStore';
+import { changeAPI, rndAPI, notificationAPI } from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import StatCard from '../components/StatCard';
 import { useNavigate } from 'react-router-dom';
+import type { ChangeRequest, RnDProject } from '../types';
 
 const ChangeRequestList: React.FC = () => {
-  const { changeRequests, rndProjects, updateChangeRequest, addNotification } = useStore();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [loading, setLoading] = useState(true);
+  const [changeRequests, setChangeRequests] = useState<ChangeRequest[]>([]);
+  const [rndProjects, setRndProjects] = useState<RnDProject[]>([]);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const [changes, projects] = await Promise.all([
+        changeAPI.getAll(),
+        rndAPI.getAll(),
+      ]);
+      setChangeRequests(changes);
+      setRndProjects(projects);
+    } catch (error) {
+      console.error('Failed to load data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
 
   const getProjectName = (projectId: string) => {
     return rndProjects.find(p => p.id === projectId)?.projectName || '-';
@@ -61,33 +84,66 @@ const ChangeRequestList: React.FC = () => {
     }
   };
 
-  const getApprovalProgress = (steps: typeof changeRequests[0]['approvalSteps']) => {
+  const getApprovalProgress = (steps: ChangeRequest['approvalSteps']) => {
     const approved = steps.filter(s => s.status === 'approved').length;
     const total = steps.length;
     return total > 0 ? Math.round((approved / total) * 100) : 0;
   };
 
-  const handleApprove = (change: typeof changeRequests[0]) => {
+  const handleApprove = async (change: ChangeRequest) => {
     const pendingStep = change.approvalSteps.find(s => s.status === 'pending');
     if (!pendingStep) return;
 
-    const updatedSteps = change.approvalSteps.map(s =>
-      s.id === pendingStep.id
-        ? { ...s, status: 'approved' as const, comments: '同意', approveDate: new Date().toISOString().split('T')[0] }
-        : s
-    );
+    try {
+      await changeAPI.approve(change.id, pendingStep.id, '同意');
+      
+      const updatedSteps = change.approvalSteps.map(s =>
+        s.id === pendingStep.id
+          ? { ...s, status: 'approved' as const, comments: '同意', approveDate: new Date().toISOString().split('T')[0] }
+          : s
+      );
 
-    const allApproved = updatedSteps.every(s => s.status === 'approved');
-    const newStatus = allApproved ? 'approved' : 'approving';
+      const allApproved = updatedSteps.every(s => s.status === 'approved');
+      const newStatus = allApproved ? 'approved' : 'approving';
 
-    updateChangeRequest(change.id, { approvalSteps: updatedSteps, status: newStatus });
+      if (allApproved) {
+        const notification = {
+          type: 'change' as const,
+          title: '变更申请已获批 - ' + getChangeTypeLabel(change.changeType),
+          content: `变更申请"${change.description}"已完成所有审批，可以开始实施。`,
+          recipient: change.requester,
+          isRead: false,
+          relatedType: 'change',
+          relatedId: change.id,
+          createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+          hasAttachment: false,
+        };
 
-    if (allApproved) {
+        try {
+          await notificationAPI.create(notification);
+        } catch (e) {
+          console.log('Notification API error:', e);
+        }
+      }
+
+      await changeAPI.update(change.id, { approvalSteps: updatedSteps, status: newStatus });
+      loadData();
+    } catch (error) {
+      console.error('Failed to approve change:', error);
+      alert('审批失败，请重试');
+    }
+  };
+
+  const handleImplement = async (change: ChangeRequest) => {
+    if (change.status !== 'approved') return;
+
+    try {
+      await changeAPI.update(change.id, { status: 'implemented' });
+
       const notification = {
-        id: `n${Date.now()}`,
         type: 'change' as const,
-        title: '变更申请已获批 - ' + getChangeTypeLabel(change.changeType),
-        content: `变更申请"${change.description}"已完成所有审批，可以开始实施。`,
+        title: '变更已实施 - ' + getChangeTypeLabel(change.changeType),
+        content: `变更"${change.description}"已成功实施，相关规程已更新。${change.trainingRequired ? '请安排相关人员培训。' : ''}`,
         recipient: change.requester,
         isRead: false,
         relatedType: 'change',
@@ -95,29 +151,61 @@ const ChangeRequestList: React.FC = () => {
         createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
         hasAttachment: false,
       };
-      addNotification(notification);
+
+      try {
+        await notificationAPI.create(notification);
+      } catch (e) {
+        console.log('Notification API error:', e);
+      }
+
+      loadData();
+    } catch (error) {
+      console.error('Failed to implement change:', error);
+      alert('标记实施失败，请重试');
     }
   };
 
-  const handleImplement = (change: typeof changeRequests[0]) => {
-    if (change.status !== 'approved') return;
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex justify-between items-center">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">变更控制管理</h1>
+            <p className="text-gray-600 mt-1">管理工艺、设备、物料、文件等变更的申请、审批和实施</p>
+          </div>
+        </div>
 
-    updateChangeRequest(change.id, { status: 'implemented' });
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-white rounded-xl p-5 border border-gray-200 animate-pulse">
+              <div className="h-5 bg-gray-200 rounded w-20 mb-3"></div>
+              <div className="h-8 bg-gray-200 rounded w-12"></div>
+            </div>
+          ))}
+        </div>
 
-    const notification = {
-      id: `n${Date.now()}`,
-      type: 'change' as const,
-      title: '变更已实施 - ' + getChangeTypeLabel(change.changeType),
-      content: `变更"${change.description}"已成功实施，相关规程已更新。${change.trainingRequired ? '请安排相关人员培训。' : ''}`,
-      recipient: change.requester,
-      isRead: false,
-      relatedType: 'change',
-      relatedId: change.id,
-      createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
-      hasAttachment: false,
-    };
-    addNotification(notification);
-  };
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="flex-1 h-10 bg-gray-200 rounded-lg animate-pulse"></div>
+          <div className="w-32 h-10 bg-gray-200 rounded-lg animate-pulse"></div>
+          <div className="w-32 h-10 bg-gray-200 rounded-lg animate-pulse"></div>
+        </div>
+
+        <div className="space-y-4">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 animate-pulse">
+              <div className="h-6 bg-gray-200 rounded w-3/4 mb-4"></div>
+              <div className="h-4 bg-gray-200 rounded w-1/2 mb-6"></div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="h-20 bg-gray-200 rounded-lg"></div>
+                <div className="h-20 bg-gray-200 rounded-lg"></div>
+                <div className="h-20 bg-gray-200 rounded-lg"></div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">

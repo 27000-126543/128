@@ -1,8 +1,8 @@
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FlaskConical,
   Factory,
-  Microscope,
   GitBranch,
   AlertTriangle,
   TrendingUp,
@@ -28,25 +28,115 @@ import {
   Pie,
   Cell,
 } from 'recharts';
-import { useStore } from '../store/useStore';
+import { reportAPI, rndAPI, productionAPI, qualityAPI, deviationAPI, changeAPI, clinicalAPI, notificationAPI } from '../services/api';
 import StatCard from '../components/StatCard';
 import StatusBadge from '../components/StatusBadge';
 import ProgressBar from '../components/ProgressBar';
+import type { RnDProject, ProductionBatch, QualityTest, Deviation, ChangeRequest, ClinicalTrial, Notification, DailyReport } from '../types';
 
 const COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6'];
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const {
-    rndProjects,
-    productionBatches,
-    qualityTests,
-    deviations,
-    changeRequests,
-    notifications,
-    dailyReports,
-    clinicalTrials,
-  } = useStore();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [rndProjects, setRndProjects] = useState<RnDProject[]>([]);
+  const [productionBatches, setProductionBatches] = useState<ProductionBatch[]>([]);
+  const [qualityTests, setQualityTests] = useState<QualityTest[]>([]);
+  const [deviations, setDeviations] = useState<Deviation[]>([]);
+  const [changeRequests, setChangeRequests] = useState<ChangeRequest[]>([]);
+  const [clinicalTrials, setClinicalTrials] = useState<ClinicalTrial[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [dailyReports, setDailyReports] = useState<DailyReport[]>([]);
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const [
+          rndData,
+          productionData,
+          qualityData,
+          deviationData,
+          changeData,
+          clinicalData,
+          notificationData,
+          reportData,
+        ] = await Promise.all([
+          rndAPI.getAll(),
+          productionAPI.getAll(),
+          qualityAPI.getAll(),
+          deviationAPI.getAll(),
+          changeAPI.getAll(),
+          clinicalAPI.getAll(),
+          notificationAPI.getAll(),
+          reportAPI.getAll(),
+        ]);
+        setRndProjects(rndData);
+        setProductionBatches(productionData);
+        setQualityTests(qualityData);
+        setDeviations(deviationData);
+        setChangeRequests(changeData);
+        setClinicalTrials(clinicalData);
+        setNotifications(notificationData);
+        setDailyReports(reportData);
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : '加载数据失败，请稍后重试';
+        setError(errorMessage);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="h-8 w-64 bg-slate-200 rounded animate-pulse mb-2" />
+            <div className="h-4 w-80 bg-slate-200 rounded animate-pulse" />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="card p-6">
+              <div className="h-4 w-20 bg-slate-200 rounded animate-pulse mb-3" />
+              <div className="h-10 w-16 bg-slate-200 rounded animate-pulse mb-2" />
+              <div className="h-3 w-24 bg-slate-200 rounded animate-pulse" />
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="card p-6 lg:col-span-2">
+            <div className="h-6 w-32 bg-slate-200 rounded animate-pulse mb-6" />
+            <div className="h-72 bg-slate-100 rounded animate-pulse" />
+          </div>
+          <div className="card p-6">
+            <div className="h-6 w-32 bg-slate-200 rounded animate-pulse mb-6" />
+            <div className="h-56 bg-slate-100 rounded animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center h-96">
+        <AlertTriangle className="w-16 h-16 text-danger-500 mb-4" />
+        <p className="text-slate-600 mb-2 text-lg">{error}</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="btn-primary mt-4"
+        >
+          重新加载
+        </button>
+      </div>
+    );
+  }
 
   const latestReport = dailyReports[0];
 
@@ -98,7 +188,6 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Welcome Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="page-title mb-2">
@@ -117,7 +206,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <StatCard
           title="在研项目"
@@ -154,9 +242,7 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Quality Trend Chart */}
         <div className="card p-6 lg:col-span-2">
           <div className="flex items-center justify-between mb-6">
             <h2 className="section-title mb-0 flex items-center gap-2">
@@ -205,7 +291,6 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Status Distribution */}
         <div className="card p-6">
           <h2 className="section-title mb-6 flex items-center gap-2">
             <Users className="w-5 h-5 text-primary-600" />
@@ -247,9 +332,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Middle Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* R&D Projects Progress */}
         <div className="card p-6">
           <div className="flex items-center justify-between mb-6">
             <h2 className="section-title mb-0 flex items-center gap-2">
@@ -291,9 +374,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Alerts & Notifications */}
         <div className="space-y-6">
-          {/* Recent Deviations */}
           <div className="card p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="section-title mb-0 flex items-center gap-2">
@@ -332,7 +413,6 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* Quick Stats */}
           <div className="grid grid-cols-2 gap-4">
             <div className="card p-4">
               <div className="flex items-center gap-3">
@@ -358,7 +438,6 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* Latest Quality Report */}
           {latestReport && (
             <div
               onClick={() => navigate('/daily-report')}
@@ -400,7 +479,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Quality Trend Mini Chart */}
       {qualityTrend.length > 0 && (
         <div className="card p-6">
           <h2 className="section-title mb-4 flex items-center gap-2">
@@ -435,7 +513,6 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Unread Notifications */}
       {recentNotifications.length > 0 && (
         <div className="card p-6 bg-gradient-to-r from-primary-50 to-transparent border-primary-200">
           <h2 className="section-title mb-4 flex items-center gap-2">

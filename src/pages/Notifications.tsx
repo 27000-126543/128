@@ -1,13 +1,34 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, Bell, FileCheck, AlertTriangle, GitBranch, Shield, FileText, CheckCircle, Download, Eye, Trash2, Filter } from 'lucide-react';
-import { useStore } from '../store/useStore';
+import { notificationAPI } from '../services/api';
 import { Notification, NotificationType } from '../types';
 
 const Notifications: React.FC = () => {
-  const { notifications, markNotificationRead, markAllNotificationsRead } = useStore();
+  const [notifications, setNotifications] = useState<Notification[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<NotificationType | 'all'>('all');
   const [readFilter, setReadFilter] = useState<'all' | 'unread' | 'read'>('all');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [markingRead, setMarkingRead] = useState(false);
+
+  useEffect(() => {
+    fetchNotifications();
+  }, []);
+
+  const fetchNotifications = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await notificationAPI.getAll();
+      setNotifications(data);
+    } catch (err) {
+      setError('加载通知失败，请刷新页面重试');
+      console.error('Failed to fetch notifications:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const getNotificationIcon = (type: NotificationType) => {
     switch (type) {
@@ -66,15 +87,31 @@ const Notifications: React.FC = () => {
     daily_report: notifications.filter(n => n.type === 'daily_report').length,
   };
 
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
     if (confirm('确定要标记所有通知为已读吗？')) {
-      markAllNotificationsRead();
+      try {
+        setMarkingRead(true);
+        await notificationAPI.markAllAsRead();
+        setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+      } catch (err) {
+        console.error('Failed to mark all as read:', err);
+        alert('操作失败，请稍后重试');
+      } finally {
+        setMarkingRead(false);
+      }
     }
   };
 
-  const handleViewDetail = (notification: Notification) => {
+  const handleViewDetail = async (notification: Notification) => {
     if (!notification.isRead) {
-      markNotificationRead(notification.id);
+      try {
+        await notificationAPI.markAsRead(notification.id);
+        setNotifications(prev => prev.map(n =>
+          n.id === notification.id ? { ...n, isRead: true } : n
+        ));
+      } catch (err) {
+        console.error('Failed to mark as read:', err);
+      }
     }
     alert(`查看详情: ${notification.title}\n\n${notification.content}`);
   };
@@ -84,6 +121,73 @@ const Notifications: React.FC = () => {
       alert(`正在下载: ${notification.attachmentName}`);
     }
   };
+
+  const SkeletonCard = () => (
+    <div className="p-4 rounded-xl border-2 border-gray-200 bg-white animate-pulse">
+      <div className="w-10 h-10 bg-gray-200 rounded-lg mb-2" />
+      <div className="h-3 bg-gray-200 rounded w-16 mb-2" />
+      <div className="h-6 bg-gray-200 rounded w-8" />
+    </div>
+  );
+
+  const SkeletonNotification = () => (
+    <div className="bg-white rounded-xl shadow-sm border-2 border-gray-200 p-4 animate-pulse">
+      <div className="flex items-start gap-4">
+        <div className="w-12 h-12 bg-gray-200 rounded-xl" />
+        <div className="flex-1">
+          <div className="h-5 bg-gray-200 rounded w-48 mb-2" />
+          <div className="h-4 bg-gray-200 rounded w-full mb-2" />
+          <div className="h-3 bg-gray-200 rounded w-32" />
+        </div>
+      </div>
+    </div>
+  );
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex flex-wrap justify-between items-center gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">消息中心</h1>
+            <p className="text-gray-600 mt-1">查看所有立项查重、预警、变更、放行等操作的实时消息提醒</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+          {[1, 2, 3, 4, 5, 6].map(i => (
+            <SkeletonCard key={i} />
+          ))}
+        </div>
+        <div className="space-y-3">
+          {[1, 2, 3].map(i => (
+            <SkeletonNotification key={i} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex flex-wrap justify-between items-center gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">消息中心</h1>
+            <p className="text-gray-600 mt-1">查看所有立项查重、预警、变更、放行等操作的实时消息提醒</p>
+          </div>
+        </div>
+        <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-center">
+          <AlertTriangle className="w-12 h-12 text-red-400 mx-auto mb-3" />
+          <p className="text-red-600 font-medium">{error}</p>
+          <button
+            onClick={fetchNotifications}
+            className="mt-4 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+          >
+            刷新重试
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -95,10 +199,11 @@ const Notifications: React.FC = () => {
         {unreadCount > 0 && (
           <button
             onClick={handleMarkAllRead}
-            className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors"
+            disabled={markingRead}
+            className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <CheckCircle className="w-4 h-4" />
-            全部标记已读 ({unreadCount})
+            {markingRead ? '操作中...' : `全部标记已读 (${unreadCount})`}
           </button>
         )}
       </div>

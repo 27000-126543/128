@@ -1,15 +1,40 @@
-import { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FlaskConical, Plus, Search, Filter, Download, FileText, AlertTriangle, CheckCircle } from 'lucide-react';
-import { useStore } from '../store/useStore';
+import { rndAPI } from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import ProgressBar from '../components/ProgressBar';
+import type { RnDProject, PatentCheck } from '../types';
 
 export default function RnDList() {
   const navigate = useNavigate();
-  const { rndProjects, patentChecks } = useStore();
+  const [loading, setLoading] = useState(true);
+  const [rndProjects, setRndProjects] = useState<RnDProject[]>([]);
+  const [patentChecks, setPatentChecks] = useState<PatentCheck[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        const projects = await rndAPI.getAll();
+        setRndProjects(projects);
+        
+        const patentCheckPromises = projects.map((project) =>
+          rndAPI.getPatentChecks(project.id).catch(() => [])
+        );
+        const patentCheckResults = await Promise.all(patentCheckPromises);
+        const allPatentChecks = patentCheckResults.flat();
+        setPatentChecks(allPatentChecks);
+      } catch (err) {
+        console.error('Failed to fetch data:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
 
   const filteredProjects = rndProjects.filter((project) => {
     const matchesSearch =
@@ -29,9 +54,39 @@ export default function RnDList() {
     return 'text-danger-600';
   };
 
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="h-8 w-48 bg-slate-200 rounded animate-pulse mb-2" />
+            <div className="h-4 w-72 bg-slate-200 rounded animate-pulse" />
+          </div>
+          <div className="h-10 w-32 bg-slate-200 rounded animate-pulse" />
+        </div>
+        <div className="card p-4">
+          <div className="h-10 bg-slate-200 rounded animate-pulse" />
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="card p-4">
+              <div className="h-4 w-20 bg-slate-200 rounded animate-pulse mb-2" />
+              <div className="h-8 w-12 bg-slate-200 rounded animate-pulse" />
+            </div>
+          ))}
+        </div>
+        <div className="card overflow-hidden">
+          <div className="h-12 bg-slate-100 animate-pulse" />
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="h-20 border-t border-slate-100 bg-slate-50 animate-pulse" style={{ animationDelay: `${i * 50}ms` }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="page-title">
@@ -51,7 +106,6 @@ export default function RnDList() {
         </button>
       </div>
 
-      {/* Filters */}
       <div className="card p-4">
         <div className="flex flex-wrap items-center gap-4">
           <div className="relative flex-1 min-w-64">
@@ -86,7 +140,6 @@ export default function RnDList() {
         </div>
       </div>
 
-      {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="card p-4">
           <div className="flex items-center gap-3">
@@ -140,7 +193,6 @@ export default function RnDList() {
         </div>
       </div>
 
-      {/* Projects List */}
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="table">

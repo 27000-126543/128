@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -21,65 +21,123 @@ import {
   LogOut,
   User,
 } from 'lucide-react';
-import { useStore } from '../store/useStore';
+import { useStore, ROLE_PERMISSIONS, RoleType } from '../store/useStore';
+import { notificationAPI } from '../services/api';
+import type { Notification } from '../types';
 import { cn } from '../lib/utils';
 
 const navItems = [
-  { to: '/', label: '仪表盘', icon: LayoutDashboard },
-  { to: '/rd', label: '研发立项', icon: FlaskConical },
-  { to: '/registration', label: '注册申报', icon: FileSearch },
-  { to: '/clinical', label: '临床试验', icon: Stethoscope },
-  { to: '/production', label: '生产管理', icon: Factory },
-  { to: '/quality', label: '质量检验', icon: Microscope },
-  { to: '/deviation', label: '偏差管理', icon: AlertTriangle },
-  { to: '/change', label: '变更控制', icon: GitBranch },
-  { to: '/release', label: '产品放行', icon: CheckCircle },
-  { to: '/analytics', label: '分析报表', icon: BarChart3 },
-  { to: '/daily-report', label: '质量日报', icon: FileText },
-  { to: '/notifications', label: '消息中心', icon: Bell },
+  { to: '/dashboard', label: '仪表盘', icon: LayoutDashboard, permission: 'dashboard' },
+  { to: '/rd', label: '研发立项', icon: FlaskConical, permission: 'rnd' },
+  { to: '/registration', label: '注册申报', icon: FileSearch, permission: 'registration' },
+  { to: '/clinical', label: '临床试验', icon: Stethoscope, permission: 'clinical' },
+  { to: '/production', label: '生产管理', icon: Factory, permission: 'production' },
+  { to: '/quality', label: '质量检验', icon: Microscope, permission: 'quality' },
+  { to: '/deviation', label: '偏差管理', icon: AlertTriangle, permission: 'deviation' },
+  { to: '/change', label: '变更控制', icon: GitBranch, permission: 'change' },
+  { to: '/release', label: '产品放行', icon: CheckCircle, permission: 'release' },
+  { to: '/analytics', label: '分析报表', icon: BarChart3, permission: 'analytics' },
+  { to: '/daily-report', label: '质量日报', icon: FileText, permission: 'daily-report' },
+  { to: '/notifications', label: '消息中心', icon: Bell, permission: 'notifications' },
 ];
 
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
   
-  const { currentUser, notifications, getUnreadNotificationCount, markNotificationRead } = useStore();
-  const unreadCount = getUnreadNotificationCount();
+  const { currentUser, logout, hasPermission } = useStore();
+
+  const fetchNotifications = async () => {
+    try {
+      const [list, countRes] = await Promise.all([
+        notificationAPI.getAll(),
+        notificationAPI.getUnreadCount(),
+      ]);
+      setNotifications(list);
+      setUnreadCount(countRes.count);
+    } catch (err) {
+      console.error('获取通知失败:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const userRole = currentUser?.role as RoleType;
+  const allowedPermissions = ROLE_PERMISSIONS[userRole] || [];
+  const visibleNavItems = navItems.filter(item => 
+    allowedPermissions.includes(item.permission)
+  );
 
   const recentNotifications = notifications.slice(0, 5);
 
-  const handleNotificationClick = (notification: typeof notifications[0]) => {
-    markNotificationRead(notification.id);
+  const handleNotificationClick = async (notification: Notification) => {
+    try {
+      await notificationAPI.markAsRead(notification.id);
+      setUnreadCount(prev => Math.max(0, prev - 1));
+      setNotifications(prev => prev.map(n => 
+        n.id === notification.id ? { ...n, isRead: true } : n
+      ));
+    } catch (err) {
+      console.error('标记已读失败:', err);
+    }
+    
     setNotificationsOpen(false);
     const routes: Record<string, string> = {
       rnd: `/rd/${notification.relatedId}`,
       clinical: `/clinical/${notification.relatedId}`,
       deviation: `/quality`,
-      change: `/change/${notification.relatedId}`,
-      release: `/release/${notification.relatedId}`,
+      change: `/change`,
+      release: `/release`,
       daily_report: `/daily-report`,
     };
     const route = routes[notification.relatedType];
     if (route) navigate(route);
   };
 
+  const handleMarkAllRead = async () => {
+    try {
+      await notificationAPI.markAllAsRead();
+      setUnreadCount(0);
+      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+    } catch (err) {
+      console.error('全部已读失败:', err);
+    }
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
   const getNotificationIcon = (type: string) => {
     switch (type) {
-      case 'patent_check': return <FileSearch className="w-4 h-4 text-primary-500" />;
-      case 'alert': return <Bell className="w-4 h-4 text-danger-500" />;
-      case 'deviation': return <GitBranch className="w-4 h-4 text-warning-500" />;
-      case 'change': return <Settings className="w-4 h-4 text-primary-500" />;
-      case 'release': return <CheckCircle className="w-4 h-4 text-success-500" />;
-      case 'daily_report': return <FileText className="w-4 h-4 text-primary-500" />;
+      case 'patent_check': return <FileSearch className="w-4 h-4 text-blue-500" />;
+      case 'alert': return <Bell className="w-4 h-4 text-red-500" />;
+      case 'deviation': return <AlertTriangle className="w-4 h-4 text-amber-500" />;
+      case 'change': return <GitBranch className="w-4 h-4 text-blue-500" />;
+      case 'release': return <CheckCircle className="w-4 h-4 text-green-500" />;
+      case 'daily_report': return <FileText className="w-4 h-4 text-blue-500" />;
       default: return <Bell className="w-4 h-4 text-slate-500" />;
     }
   };
 
+  if (!currentUser) {
+    return null;
+  }
+
   return (
     <div className="min-h-screen flex">
-      {/* Sidebar */}
       <aside
         className={cn(
           'fixed lg:static inset-y-0 left-0 z-40 bg-gradient-to-b from-primary-900 to-primary-950 transition-all duration-300',
@@ -88,7 +146,6 @@ export default function Layout() {
         )}
       >
         <div className={cn('h-full flex flex-col', !sidebarOpen && 'lg:items-center')}>
-          {/* Logo */}
           <div className="h-16 flex items-center px-6 border-b border-white/10">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 bg-gradient-to-br from-primary-400 to-primary-600 rounded-xl flex items-center justify-center shadow-glow">
@@ -103,14 +160,13 @@ export default function Layout() {
             </div>
           </div>
 
-          {/* Navigation */}
           <nav className="flex-1 py-4 px-3 overflow-y-auto">
             <ul className="space-y-1">
-              {navItems.map((item) => (
+              {visibleNavItems.map((item) => (
                 <li key={item.to}>
                   <NavLink
                     to={item.to}
-                    end={item.to === '/'}
+                    end={item.to === '/dashboard'}
                     className={({ isActive }) =>
                       cn(
                         sidebarOpen ? 'sidebar-link' : 'sidebar-link justify-center px-2',
@@ -127,7 +183,6 @@ export default function Layout() {
             </ul>
           </nav>
 
-          {/* User Info */}
           {sidebarOpen && (
             <div className="p-4 border-t border-white/10">
               <div className="flex items-center gap-3 p-3 rounded-lg bg-white/5">
@@ -144,9 +199,7 @@ export default function Layout() {
         </div>
       </aside>
 
-      {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Header */}
         <header className="h-16 bg-white/80 backdrop-blur-md border-b border-slate-200/50 flex items-center px-6 sticky top-0 z-30">
           <div className="flex items-center gap-4">
             <button
@@ -175,7 +228,6 @@ export default function Layout() {
           <div className="flex-1" />
 
           <div className="flex items-center gap-3">
-            {/* Notifications */}
             <div className="relative">
               <button
                 onClick={() => setNotificationsOpen(!notificationsOpen)}
@@ -183,7 +235,7 @@ export default function Layout() {
               >
                 <Bell className="w-5 h-5 text-slate-600" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 w-4 h-4 bg-danger-500 text-white text-xs rounded-full flex items-center justify-center animate-pulse">
+                  <span className="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white text-xs rounded-full flex items-center justify-center animate-pulse">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
@@ -194,14 +246,19 @@ export default function Layout() {
                   <div className="p-4 border-b border-slate-100 flex items-center justify-between">
                     <h3 className="font-semibold text-slate-800">通知中心</h3>
                     <button
-                      onClick={() => useStore.getState().markAllNotificationsRead()}
+                      onClick={handleMarkAllRead}
                       className="text-xs text-primary-600 hover:text-primary-700 font-medium"
                     >
                       全部已读
                     </button>
                   </div>
                   <div className="max-h-96 overflow-y-auto">
-                    {recentNotifications.length === 0 ? (
+                    {loading ? (
+                      <div className="p-8 text-center">
+                        <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                        <p className="mt-3 text-slate-500">加载中...</p>
+                      </div>
+                    ) : recentNotifications.length === 0 ? (
                       <div className="p-8 text-center text-slate-500">
                         <Bell className="w-12 h-12 mx-auto mb-3 text-slate-300" />
                         <p>暂无通知</p>
@@ -256,7 +313,6 @@ export default function Layout() {
               )}
             </div>
 
-            {/* User Menu */}
             <div className="relative">
               <button
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
@@ -287,7 +343,10 @@ export default function Layout() {
                       <Settings className="w-4 h-4" />
                       系统设置
                     </button>
-                    <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left text-sm text-danger-600 hover:bg-danger-50 transition-colors">
+                    <button 
+                      onClick={handleLogout}
+                      className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left text-sm text-red-600 hover:bg-red-50 transition-colors"
+                    >
                       <LogOut className="w-4 h-4" />
                       退出登录
                     </button>
@@ -298,13 +357,11 @@ export default function Layout() {
           </div>
         </header>
 
-        {/* Content */}
         <main className="flex-1 p-6 overflow-auto">
           <Outlet />
         </main>
       </div>
 
-      {/* Overlay for mobile sidebar */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 bg-black/50 z-30 lg:hidden"
@@ -312,7 +369,6 @@ export default function Layout() {
         />
       )}
 
-      {/* Click outside to close dropdowns */}
       {(notificationsOpen || userMenuOpen) && (
         <div
           className="fixed inset-0 z-20"

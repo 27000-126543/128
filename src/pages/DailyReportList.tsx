@@ -1,78 +1,60 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, FileText, TrendingUp, TrendingDown, Package, AlertTriangle, CheckCircle, Download, Calendar, BarChart3, Eye, Smartphone } from 'lucide-react';
-import { useStore } from '../store/useStore';
 import StatCard from '../components/StatCard';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
+import { reportAPI, deviationAPI, productionAPI } from '../services/api';
+import type { DailyReport, Deviation, ProductionBatch } from '../types';
 
 const DailyReportList: React.FC = () => {
-  const { dailyReports, productionBatches, deviations, addNotification } = useStore();
   const [searchTerm, setSearchTerm] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
+  const [dailyReports, setDailyReports] = useState<DailyReport[]>([]);
+  const [deviations, setDeviations] = useState<Deviation[]>([]);
+  const [productionBatches, setProductionBatches] = useState<ProductionBatch[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
-  const generateTodayReport = () => {
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    const dateStr = yesterday.toISOString().split('T')[0];
-
-    const yesterdayBatches = productionBatches.filter(b => b.productionDate === dateStr || true);
-    const passedTests = yesterdayBatches.filter(b => b.status === 'released' || b.status === 'completed').length;
-    const passRate = yesterdayBatches.length > 0 ? Math.round((passedTests / yesterdayBatches.length) * 100) : 0;
-    const newDeviations = deviations.filter(d => d.createdAt === dateStr || d.status === 'open').length;
-
-    const qualityTrend = [
-      { date: '05-30', passRate: 92.3 },
-      { date: '05-31', passRate: 88.5 },
-      { date: '06-01', passRate: 95.0 },
-      { date: '06-02', passRate: 100 },
-      { date: '06-03', passRate: 94.1 },
-      { date: '06-04', passRate: 83.3 },
-      { date: '06-05', passRate: 75.0 },
-    ];
-
-    const reportBatches = yesterdayBatches.map(b => ({
-      batchNumber: b.batchNumber,
-      drugName: 'XL001',
-      passRate: b.status === 'released' || b.status === 'completed' ? 100 : 0,
-      status: b.status,
-    }));
-
-    const reportDeviations = deviations.map(d => ({
-      id: d.id,
-      batchNumber: productionBatches.find(b => b.id === d.batchId)?.batchNumber || '-',
-      description: d.description,
-      status: d.status,
-    }));
-
-    const newReport = {
-      id: `dr${Date.now()}`,
-      reportDate: dateStr,
-      batchCount: yesterdayBatches.length,
-      passRate: passRate,
-      deviationCount: deviations.length,
-      newDeviations: newDeviations,
-      closedDeviations: deviations.filter(d => d.isClosed).length,
-      details: {
-        batches: reportBatches,
-        deviations: reportDeviations,
-        qualityTrend: qualityTrend,
-      },
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const [reports, devs, batches] = await Promise.all([
+          reportAPI.getAll(),
+          deviationAPI.getAll(),
+          productionAPI.getAll(),
+        ]);
+        setDailyReports(reports);
+        setDeviations(devs);
+        setProductionBatches(batches);
+      } catch (err) {
+        setError('加载数据失败，请刷新页面重试');
+        console.error('Failed to fetch daily report data:', err);
+      } finally {
+        setLoading(false);
+      }
     };
+    fetchData();
+  }, []);
 
-    const notification = {
-      id: `n${Date.now()}`,
-      type: 'daily_report' as const,
-      title: `${dateStr} 质量日报已生成`,
-      content: `昨日共生产${yesterdayBatches.length}批产品，一次合格率${passRate}%，新增偏差${newDeviations}起。请查看详细报告。`,
-      recipient: '周总',
-      isRead: false,
-      relatedType: 'daily_report',
-      relatedId: newReport.id,
-      createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
-      hasAttachment: true,
-      attachmentName: `质量日报_${dateStr.replace(/-/g, '')}.pdf`,
-    };
-    addNotification(notification);
-
-    alert(`质量日报已生成并推送到管理层手机端！\n日期: ${dateStr}\n批次: ${yesterdayBatches.length}批\n合格率: ${passRate}%\n新增偏差: ${newDeviations}起`);
+  const generateTodayReport = async () => {
+    try {
+      setGenerating(true);
+      const report = await reportAPI.generate();
+      setDailyReports(prev => [report, ...prev]);
+      const [devs, batches] = await Promise.all([
+        deviationAPI.getAll(),
+        productionAPI.getAll(),
+      ]);
+      setDeviations(devs);
+      setProductionBatches(batches);
+      alert(`质量日报已生成并推送到管理层手机端！\n日期: ${report.reportDate}\n批次: ${report.batchCount}批\n合格率: ${Math.round(report.passRate)}%\n新增偏差: ${report.newDeviations}起`);
+    } catch (err: any) {
+      console.error('Failed to generate report:', err);
+      alert(err.response?.data?.error || '生成日报失败，请稍后重试');
+    } finally {
+      setGenerating(false);
+    }
   };
 
   const filteredReports = dailyReports.filter(r => {
@@ -102,6 +84,103 @@ const DailyReportList: React.FC = () => {
     return labels[status] || status;
   };
 
+  const getQualityTrend = () => {
+    return dailyReports.slice(0, 7).reverse().map(r => ({
+      date: r.reportDate.slice(5),
+      passRate: Number(r.passRate.toFixed(1)),
+    }));
+  };
+
+  const getAdaptedBatches = (report: DailyReport) => {
+    const details = report.details as any;
+    if (details?.batches) {
+      return details.batches.map((b: any) => ({
+        batchNumber: b.batchNumber || b.batch_number || '-',
+        drugName: 'XL001',
+        passRate: b.status === 'released' || b.status === 'completed' ? 100 : 0,
+        status: b.status,
+      }));
+    }
+    return [];
+  };
+
+  const getAdaptedDeviations = (report: DailyReport) => {
+    const details = report.details as any;
+    if (details?.newDeviations) {
+      return details.newDeviations.map((d: any) => ({
+        id: d.id,
+        batchNumber: '-',
+        description: d.description,
+        status: d.status,
+      }));
+    }
+    if (details?.deviations) {
+      return details.deviations;
+    }
+    return [];
+  };
+
+  const SkeletonCard = () => (
+    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 animate-pulse">
+      <div className="h-4 bg-gray-200 rounded w-24 mb-4" />
+      <div className="h-8 bg-gray-200 rounded w-16" />
+    </div>
+  );
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex flex-wrap justify-between items-center gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">质量日报</h1>
+            <p className="text-gray-600 mt-1">每日凌晨自动统计前一日生产数据，生成质量日报推送到管理层手机端</p>
+          </div>
+        </div>
+        <div className="bg-gradient-to-r from-blue-500 to-indigo-600 rounded-xl p-6 animate-pulse">
+          <div className="h-6 bg-white/20 rounded w-64 mb-6" />
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map(i => (
+              <div key={i} className="bg-white/10 rounded-lg p-4">
+                <div className="h-4 bg-white/20 rounded w-20 mb-2" />
+                <div className="h-8 bg-white/20 rounded w-16" />
+              </div>
+            ))}
+          </div>
+          <div className="mt-6 h-48 bg-white/10 rounded" />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <SkeletonCard />
+          <SkeletonCard />
+          <SkeletonCard />
+          <SkeletonCard />
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex flex-wrap justify-between items-center gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">质量日报</h1>
+            <p className="text-gray-600 mt-1">每日凌晨自动统计前一日生产数据，生成质量日报推送到管理层手机端</p>
+          </div>
+        </div>
+        <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-center">
+          <AlertTriangle className="w-12 h-12 text-red-400 mx-auto mb-3" />
+          <p className="text-red-600 font-medium">{error}</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-4 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+          >
+            刷新重试
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-wrap justify-between items-center gap-4">
@@ -112,10 +191,11 @@ const DailyReportList: React.FC = () => {
         <div className="flex gap-3">
           <button
             onClick={generateTodayReport}
-            className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors"
+            disabled={generating}
+            className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Smartphone className="w-4 h-4" />
-            生成今日日报并推送
+            {generating ? '生成中...' : '生成今日日报并推送'}
           </button>
         </div>
       </div>
@@ -144,7 +224,7 @@ const DailyReportList: React.FC = () => {
             <div className="bg-white/10 rounded-lg p-4">
               <div className="text-blue-100 text-sm">一次合格率</div>
               <div className={`text-3xl font-bold mt-1 ${filteredReports[0].passRate >= 90 ? 'text-green-300' : filteredReports[0].passRate >= 80 ? 'text-yellow-300' : 'text-red-300'}`}>
-                {filteredReports[0].passRate}%
+                {Math.round(filteredReports[0].passRate)}%
               </div>
             </div>
             <div className="bg-white/10 rounded-lg p-4">
@@ -163,7 +243,7 @@ const DailyReportList: React.FC = () => {
 
           <div className="mt-6 h-48">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={filteredReports[0].details.qualityTrend}>
+              <AreaChart data={getQualityTrend()}>
                 <defs>
                   <linearGradient id="colorQTR" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#ffffff" stopOpacity={0.3} />
@@ -268,7 +348,7 @@ const DailyReportList: React.FC = () => {
                 <div>
                   <h4 className="text-sm font-semibold text-gray-700 mb-3">批次详情</h4>
                   <div className="space-y-2 max-h-60 overflow-y-auto">
-                    {report.details.batches.map((batch, idx) => (
+                    {getAdaptedBatches(report).map((batch, idx) => (
                       <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
                         <div className="flex items-center gap-3">
                           <Package className="w-4 h-4 text-gray-400" />
@@ -292,19 +372,25 @@ const DailyReportList: React.FC = () => {
                         </div>
                       </div>
                     ))}
+                    {getAdaptedBatches(report).length === 0 && (
+                      <div className="text-center py-8 text-gray-500">
+                        <Package className="w-12 h-12 text-gray-300 mx-auto mb-2" />
+                        <p>无批次记录</p>
+                      </div>
+                    )}
                   </div>
                 </div>
 
                 <div>
                   <h4 className="text-sm font-semibold text-gray-700 mb-3">偏差详情</h4>
                   <div className="space-y-2 max-h-60 overflow-y-auto">
-                    {report.details.deviations.length === 0 ? (
+                    {getAdaptedDeviations(report).length === 0 ? (
                       <div className="text-center py-8 text-gray-500">
                         <CheckCircle className="w-12 h-12 text-green-300 mx-auto mb-2" />
                         <p>无偏差记录</p>
                       </div>
                     ) : (
-                      report.details.deviations.map((dev) => (
+                      getAdaptedDeviations(report).map((dev) => (
                         <div key={dev.id} className="flex items-center justify-between p-3 bg-red-50 rounded-lg border-l-4 border-l-red-400">
                           <div>
                             <div className="flex items-center gap-2">

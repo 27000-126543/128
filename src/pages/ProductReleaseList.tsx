@@ -1,15 +1,47 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, CheckCircle, AlertTriangle, FileCheck, Download, Eye, Shield, Lock, ArrowRight } from 'lucide-react';
-import { useStore } from '../store/useStore';
+import { releaseAPI, productionAPI, rndAPI, deviationAPI, changeAPI, notificationAPI } from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import StatCard from '../components/StatCard';
 import { useNavigate } from 'react-router-dom';
+import type { ProductRelease, ProductionBatch, RnDProject, Deviation, ChangeRequest, ReleaseChecklist } from '../types';
 
 const ProductReleaseList: React.FC = () => {
-  const { productReleases, productionBatches, rndProjects, deviations, changeRequests, addProductRelease, addNotification } = useStore();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [loading, setLoading] = useState(true);
+  const [productReleases, setProductReleases] = useState<ProductRelease[]>([]);
+  const [productionBatches, setProductionBatches] = useState<ProductionBatch[]>([]);
+  const [rndProjects, setRndProjects] = useState<RnDProject[]>([]);
+  const [deviations, setDeviations] = useState<Deviation[]>([]);
+  const [changeRequests, setChangeRequests] = useState<ChangeRequest[]>([]);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const [releases, batches, projects, devs, changes] = await Promise.all([
+        releaseAPI.getAll(),
+        productionAPI.getAll(),
+        rndAPI.getAll(),
+        deviationAPI.getAll(),
+        changeAPI.getAll(),
+      ]);
+      setProductReleases(releases);
+      setProductionBatches(batches);
+      setRndProjects(projects);
+      setDeviations(devs);
+      setChangeRequests(changes);
+    } catch (error) {
+      console.error('Failed to load data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
 
   const getBatchNumber = (batchId: string) => {
     return productionBatches.find(b => b.id === batchId)?.batchNumber || '-';
@@ -55,7 +87,7 @@ const ProductReleaseList: React.FC = () => {
     rejected: productReleases.filter(r => r.status === 'rejected').length,
   };
 
-  const handleRelease = (batchId: string) => {
+  const handleRelease = async (batchId: string) => {
     const batch = productionBatches.find(b => b.id === batchId);
     if (!batch) return;
 
@@ -65,7 +97,7 @@ const ProductReleaseList: React.FC = () => {
       return;
     }
 
-    const releaseChecklist = [
+    const releaseChecklist: ReleaseChecklist[] = [
       { id: 'rc1', releaseId: '', item: '生产记录完整并审核', required: true, completed: true, completedBy: '刘芳', completedDate: new Date().toISOString().split('T')[0], notes: '' },
       { id: 'rc2', releaseId: '', item: '检验报告合格', required: true, completed: true, completedBy: '陈明', completedDate: new Date().toISOString().split('T')[0], notes: '' },
       { id: 'rc3', releaseId: '', item: '所有偏差已关闭', required: true, completed: check.allDeviationsClosed, completedBy: '赵雪', completedDate: new Date().toISOString().split('T')[0], notes: '' },
@@ -76,7 +108,6 @@ const ProductReleaseList: React.FC = () => {
     ];
 
     const newRelease = {
-      id: `pr${Date.now()}`,
       projectId: batch.projectId,
       batchId: batchId,
       releaseDate: new Date().toISOString().split('T')[0],
@@ -85,32 +116,92 @@ const ProductReleaseList: React.FC = () => {
       status: 'approved' as const,
       allDeviationsClosed: check.allDeviationsClosed,
       allChangesImplemented: check.allChangesImplemented,
-      checklistResult: releaseChecklist.map(rc => ({ ...rc, releaseId: `pr${Date.now()}` })),
+      checklistResult: releaseChecklist,
     };
 
-    addProductRelease(newRelease);
+    try {
+      await releaseAPI.create(newRelease);
 
-    const notification = {
-      id: `n${Date.now()}`,
-      type: 'release' as const,
-      title: '产品放行完成 - ' + getBatchNumber(batchId),
-      content: `${getBatchNumber(batchId)}批产品已完成所有检查项，电子放行单已生成，可查看详情并下载放行凭证。`,
-      recipient: '刘芳',
-      isRead: false,
-      relatedType: 'release',
-      relatedId: newRelease.id,
-      createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
-      hasAttachment: true,
-      attachmentName: `电子放行单_${newRelease.certificateNumber}.pdf`,
-    };
-    addNotification(notification);
+      const notification = {
+        type: 'release' as const,
+        title: '产品放行完成 - ' + getBatchNumber(batchId),
+        content: `${getBatchNumber(batchId)}批产品已完成所有检查项，电子放行单已生成，可查看详情并下载放行凭证。`,
+        recipient: '刘芳',
+        isRead: false,
+        relatedType: 'release',
+        relatedId: '',
+        createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+        hasAttachment: true,
+        attachmentName: `电子放行单_${newRelease.certificateNumber}.pdf`,
+      };
 
-    alert('产品放行成功，电子放行单已生成');
+      try {
+        await notificationAPI.create(notification);
+      } catch (e) {
+        console.log('Notification API error:', e);
+      }
+
+      alert('产品放行成功，电子放行单已生成');
+      loadData();
+    } catch (error) {
+      console.error('Failed to release product:', error);
+      alert('产品放行失败，请重试');
+    }
   };
 
-  const getCompletedChecklistCount = (release: typeof productReleases[0]) => {
+  const getCompletedChecklistCount = (release: ProductRelease) => {
     return release.checklistResult.filter(c => c.completed).length;
   };
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="flex justify-between items-center">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">产品放行管理</h1>
+            <p className="text-gray-600 mt-1">管理产品放行前的偏差和变更闭环检查，生成电子放行单</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="bg-white rounded-xl p-5 border border-gray-200 animate-pulse">
+              <div className="h-5 bg-gray-200 rounded w-20 mb-3"></div>
+              <div className="h-8 bg-gray-200 rounded w-12"></div>
+            </div>
+          ))}
+        </div>
+
+        <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-6 animate-pulse">
+          <div className="h-6 bg-yellow-200 rounded w-48 mb-4"></div>
+          <div className="space-y-3">
+            {[1, 2].map((i) => (
+              <div key={i} className="bg-white rounded-lg p-4 h-16"></div>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="flex-1 h-10 bg-gray-200 rounded-lg animate-pulse"></div>
+          <div className="w-32 h-10 bg-gray-200 rounded-lg animate-pulse"></div>
+        </div>
+
+        <div className="space-y-4">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 animate-pulse">
+              <div className="h-6 bg-gray-200 rounded w-3/4 mb-4"></div>
+              <div className="h-4 bg-gray-200 rounded w-1/2 mb-6"></div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {[1, 2, 3, 4].map((j) => (
+                  <div key={j} className="h-10 bg-gray-200 rounded-lg"></div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">

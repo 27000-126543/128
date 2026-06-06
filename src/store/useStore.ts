@@ -1,198 +1,89 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import {
-  RnDProject,
-  PatentCheck,
-  Registration,
-  ClinicalTrial,
-  ProductionBatch,
-  QualityTest,
-  Deviation,
-  ChangeRequest,
-  ProductRelease,
-  DailyReport,
-  Notification,
-  User,
-} from '../types';
-import {
-  mockRnDProjects,
-  mockPatentChecks,
-  mockRegistrations,
-  mockClinicalTrials,
-  mockProductionBatches,
-  mockQualityTests,
-  mockDeviations,
-  mockChangeRequests,
-  mockProductReleases,
-  mockDailyReports,
-  mockNotifications,
-  mockUsers,
-} from '../data/mockData';
+import { User } from '../types';
 
-interface PharmaState {
-  currentUser: User;
-  rndProjects: RnDProject[];
-  patentChecks: PatentCheck[];
-  registrations: Registration[];
-  clinicalTrials: ClinicalTrial[];
-  productionBatches: ProductionBatch[];
-  qualityTests: QualityTest[];
-  deviations: Deviation[];
-  changeRequests: ChangeRequest[];
-  productReleases: ProductRelease[];
-  dailyReports: DailyReport[];
-  notifications: Notification[];
-  users: User[];
+export const ROLES = {
+  RND: '研发人员',
+  REGISTRATION: '注册专员',
+  CLINICAL: '临床监查员',
+  PRODUCTION: '生产主管',
+  QUALITY: '质检员',
+  QUALITY_HEAD: '质量负责人',
+  CHANGE_CONTROL: '变更控制专员',
+  MANAGEMENT: '管理层',
+} as const;
+
+export type RoleType = typeof ROLES[keyof typeof ROLES];
+
+export const ROLE_PERMISSIONS: Record<RoleType, string[]> = {
+  [ROLES.RND]: ['rnd', 'rnd-detail', 'notifications'],
+  [ROLES.REGISTRATION]: ['rnd', 'rnd-detail', 'registration', 'notifications'],
+  [ROLES.CLINICAL]: ['rnd', 'rnd-detail', 'clinical', 'notifications'],
+  [ROLES.PRODUCTION]: ['production', 'production-detail', 'notifications'],
+  [ROLES.QUALITY]: ['quality', 'deviation', 'production', 'production-detail', 'notifications'],
+  [ROLES.QUALITY_HEAD]: ['quality', 'deviation', 'release', 'production', 'production-detail', 'analytics', 'daily-report', 'notifications'],
+  [ROLES.CHANGE_CONTROL]: ['change', 'notifications'],
+  [ROLES.MANAGEMENT]: ['dashboard', 'rnd', 'rnd-detail', 'registration', 'clinical', 'production', 'production-detail', 'quality', 'deviation', 'change', 'release', 'analytics', 'daily-report', 'notifications'],
+};
+
+interface AuthState {
+  currentUser: User | null;
+  token: string | null;
+  isAuthenticated: boolean;
   
-  setCurrentUser: (user: User) => void;
-  addRnDProject: (project: RnDProject) => void;
-  updateRnDProject: (id: string, updates: Partial<RnDProject>) => void;
-  addPatentCheck: (check: PatentCheck) => void;
-  addProductionBatch: (batch: ProductionBatch) => void;
-  updateProductionBatch: (id: string, updates: Partial<ProductionBatch>) => void;
-  addQualityTest: (test: QualityTest) => void;
-  addDeviation: (deviation: Deviation) => void;
-  updateDeviation: (id: string, updates: Partial<Deviation>) => void;
-  addChangeRequest: (request: ChangeRequest) => void;
-  updateChangeRequest: (id: string, updates: Partial<ChangeRequest>) => void;
-  addProductRelease: (release: ProductRelease) => void;
-  addNotification: (notification: Notification) => void;
-  markNotificationRead: (id: string) => void;
-  markAllNotificationsRead: () => void;
-  getUnreadNotificationCount: () => number;
-  getProjectById: (id: string) => RnDProject | undefined;
-  getPatentCheckByProjectId: (projectId: string) => PatentCheck | undefined;
-  getRegistrationByProjectId: (projectId: string) => Registration | undefined;
-  getClinicalTrialByProjectId: (projectId: string) => ClinicalTrial | undefined;
-  getBatchesByProjectId: (projectId: string) => ProductionBatch[];
-  getQualityTestsByBatchId: (batchId: string) => QualityTest[];
-  getDeviationsByBatchId: (batchId: string) => Deviation[];
-  getChangesByProjectId: (projectId: string) => ChangeRequest[];
-  getReleaseByBatchId: (batchId: string) => ProductRelease | undefined;
+  login: (token: string, user: User) => void;
+  logout: () => void;
+  hasPermission: (permission: string) => boolean;
 }
 
-export const useStore = create<PharmaState>()(
+export const useStore = create<AuthState>()(
   persist(
     (set, get) => ({
-      currentUser: mockUsers[7],
-      rndProjects: mockRnDProjects,
-      patentChecks: mockPatentChecks,
-      registrations: mockRegistrations,
-      clinicalTrials: mockClinicalTrials,
-      productionBatches: mockProductionBatches,
-      qualityTests: mockQualityTests,
-      deviations: mockDeviations,
-      changeRequests: mockChangeRequests,
-      productReleases: mockProductReleases,
-      dailyReports: mockDailyReports,
-      notifications: mockNotifications,
-      users: mockUsers,
+      currentUser: null,
+      token: null,
+      isAuthenticated: false,
 
-      setCurrentUser: (user) => set({ currentUser: user }),
+      login: (token, user) => {
+        localStorage.setItem('token', token);
+        localStorage.setItem('user', JSON.stringify(user));
+        set({ token, currentUser: user, isAuthenticated: true });
+      },
 
-      addRnDProject: (project) =>
-        set((state) => ({ rndProjects: [...state.rndProjects, project] })),
+      logout: () => {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        set({ token: null, currentUser: null, isAuthenticated: false });
+      },
 
-      updateRnDProject: (id, updates) =>
-        set((state) => ({
-          rndProjects: state.rndProjects.map((p) =>
-            p.id === id ? { ...p, ...updates } : p
-          ),
-        })),
-
-      addPatentCheck: (check) =>
-        set((state) => ({ patentChecks: [...state.patentChecks, check] })),
-
-      addProductionBatch: (batch) =>
-        set((state) => ({
-          productionBatches: [...state.productionBatches, batch],
-        })),
-
-      updateProductionBatch: (id, updates) =>
-        set((state) => ({
-          productionBatches: state.productionBatches.map((b) =>
-            b.id === id ? { ...b, ...updates } : b
-          ),
-        })),
-
-      addQualityTest: (test) =>
-        set((state) => ({ qualityTests: [...state.qualityTests, test] })),
-
-      addDeviation: (deviation) =>
-        set((state) => ({ deviations: [...state.deviations, deviation] })),
-
-      updateDeviation: (id, updates) =>
-        set((state) => ({
-          deviations: state.deviations.map((d) =>
-            d.id === id ? { ...d, ...updates } : d
-          ),
-        })),
-
-      addChangeRequest: (request) =>
-        set((state) => ({
-          changeRequests: [...state.changeRequests, request],
-        })),
-
-      updateChangeRequest: (id, updates) =>
-        set((state) => ({
-          changeRequests: state.changeRequests.map((c) =>
-            c.id === id ? { ...c, ...updates } : c
-          ),
-        })),
-
-      addProductRelease: (release) =>
-        set((state) => ({
-          productReleases: [...state.productReleases, release],
-        })),
-
-      addNotification: (notification) =>
-        set((state) => ({
-          notifications: [notification, ...state.notifications],
-        })),
-
-      markNotificationRead: (id) =>
-        set((state) => ({
-          notifications: state.notifications.map((n) =>
-            n.id === id ? { ...n, isRead: true } : n
-          ),
-        })),
-
-      markAllNotificationsRead: () =>
-        set((state) => ({
-          notifications: state.notifications.map((n) => ({ ...n, isRead: true })),
-        })),
-
-      getUnreadNotificationCount: () =>
-        get().notifications.filter((n) => !n.isRead).length,
-
-      getProjectById: (id) => get().rndProjects.find((p) => p.id === id),
-
-      getPatentCheckByProjectId: (projectId) =>
-        get().patentChecks.find((c) => c.projectId === projectId),
-
-      getRegistrationByProjectId: (projectId) =>
-        get().registrations.find((r) => r.projectId === projectId),
-
-      getClinicalTrialByProjectId: (projectId) =>
-        get().clinicalTrials.find((t) => t.projectId === projectId),
-
-      getBatchesByProjectId: (projectId) =>
-        get().productionBatches.filter((b) => b.projectId === projectId),
-
-      getQualityTestsByBatchId: (batchId) =>
-        get().qualityTests.filter((t) => t.batchId === batchId),
-
-      getDeviationsByBatchId: (batchId) =>
-        get().deviations.filter((d) => d.batchId === batchId),
-
-      getChangesByProjectId: (projectId) =>
-        get().changeRequests.filter((c) => c.projectId === projectId),
-
-      getReleaseByBatchId: (batchId) =>
-        get().productReleases.find((r) => r.batchId === batchId),
+      hasPermission: (permission) => {
+        const { currentUser } = get();
+        if (!currentUser) return false;
+        const userRole = currentUser.role as RoleType;
+        const permissions = ROLE_PERMISSIONS[userRole] || [];
+        return permissions.includes(permission);
+      },
     }),
     {
-      name: 'pharma-qms-storage',
+      name: 'pharma-qms-auth',
+      partialize: (state) => ({
+        currentUser: state.currentUser,
+        token: state.token,
+        isAuthenticated: state.isAuthenticated,
+      }),
     }
   )
 );
+
+export const initializeAuth = () => {
+  const token = localStorage.getItem('token');
+  const userStr = localStorage.getItem('user');
+  if (token && userStr) {
+    try {
+      const user = JSON.parse(userStr);
+      useStore.getState().login(token, user);
+    } catch (e) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+    }
+  }
+};
