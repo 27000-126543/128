@@ -1,8 +1,10 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
-import db from '../config/database.js';
+import initDB from '../config/database.js';
+import { v4 as uuidv4 } from 'uuid';
 
 const seedDB = async () => {
+  const db = await initDB();
   const saltRounds = 10;
   const password = await bcrypt.hash('123456', saltRounds);
 
@@ -17,43 +19,47 @@ const seedDB = async () => {
     { id: 'u8', name: '周总', role: '管理层', email: 'zhouzong@pharma.com', password },
   ];
 
-  const insertUser = db.prepare('INSERT OR REPLACE INTO users (id, name, role, email, password) VALUES (?, ?, ?, ?, ?)');
-  const insertProject = db.prepare(`INSERT OR REPLACE INTO rnd_projects 
+  const insertUser = 'INSERT OR REPLACE INTO users (id, name, role, email, password) VALUES (?, ?, ?, ?, ?)';
+  const insertProject = `INSERT OR REPLACE INTO rnd_projects 
     (id, project_name, drug_name, drug_type, indication, applicant, status, apply_date, budget, progress, description) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insertPatentCheck = db.prepare(`INSERT OR REPLACE INTO patent_checks 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  const insertPatentCheck = `INSERT OR REPLACE INTO patent_checks 
     (id, project_id, check_date, similarity_score, similarity_report, risk_assessment, status) 
-    VALUES (?, ?, ?, ?, ?, ?, ?)`);
-  const insertRegistration = db.prepare(`INSERT OR REPLACE INTO registrations 
+    VALUES (?, ?, ?, ?, ?, ?, ?)`;
+  const insertRegistration = `INSERT OR REPLACE INTO registrations 
     (id, project_id, application_number, document_checklist, completeness_score, recommended_countries, status) 
-    VALUES (?, ?, ?, ?, ?, ?, ?)`);
-  const insertClinicalTrial = db.prepare(`INSERT OR REPLACE INTO clinical_trials 
+    VALUES (?, ?, ?, ?, ?, ?, ?)`;
+  const insertClinicalTrial = `INSERT OR REPLACE INTO clinical_trials 
     (id, project_id, trial_name, phase, start_date, target_enrollment, current_enrollment, adverse_events, ae_threshold, status, stage_reports) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insertBatch = db.prepare(`INSERT OR REPLACE INTO production_batches 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  const insertBatch = `INSERT OR REPLACE INTO production_batches 
     (id, project_id, batch_number, production_date, expiry_date, status, is_locked, process_steps, material_usage, operator, line) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insertQualityTest = db.prepare(`INSERT OR REPLACE INTO quality_tests 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  const insertQualityTest = `INSERT OR REPLACE INTO quality_tests 
     (id, project_id, batch_id, test_type, test_date, tester, status, test_items, sample_number) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insertDeviation = db.prepare(`INSERT OR REPLACE INTO deviations 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  const insertDeviation = `INSERT OR REPLACE INTO deviations 
     (id, batch_id, test_id, description, root_cause, corrective_action, preventive_action, status, is_closed, created_at, investigator) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insertChangeRequest = db.prepare(`INSERT OR REPLACE INTO change_requests 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  const insertChangeRequest = `INSERT OR REPLACE INTO change_requests 
     (id, project_id, change_type, description, reason, impact_analysis, status, effective_date, requester, approval_steps, training_required, trained_users) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insertProductRelease = db.prepare(`INSERT OR REPLACE INTO product_releases 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  const insertProductRelease = `INSERT OR REPLACE INTO product_releases 
     (id, project_id, batch_id, release_date, checklist_result, releaser, certificate_number, status, all_deviations_closed, all_changes_implemented) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insertDailyReport = db.prepare(`INSERT OR REPLACE INTO daily_reports 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  const insertDailyReport = `INSERT OR REPLACE INTO daily_reports 
     (id, report_date, batch_count, pass_rate, deviation_count, new_deviations, closed_deviations, details) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insertNotification = db.prepare(`INSERT OR REPLACE INTO notifications 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+  const insertNotification = `INSERT OR REPLACE INTO notifications 
     (id, type, title, content, recipient, is_read, related_type, related_id, has_attachment, attachment_name) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
-  const transaction = db.transaction(() => {
-    users.forEach(u => insertUser.run(u.id, u.name, u.role, u.email, u.password));
+  await db.run('BEGIN TRANSACTION');
+
+  try {
+    for (const u of users) {
+      await db.run(insertUser, u.id, u.name, u.role, u.email, u.password);
+    }
 
     const projects = [
       ['rd1', '新型抗糖尿病药物研发', 'GLP-1受体激动剂-XL001', '生物制品', '2型糖尿病', '张伟', 'approved', '2025-03-15', 5800000, 75, '针对2型糖尿病的长效GLP-1受体激动剂，每周注射一次'],
@@ -62,7 +68,9 @@ const seedDB = async () => {
       ['rd4', '罕见病治疗药物', '酶替代疗法-ER401', '生物制品', '法布雷病', '张伟', 'draft', '2026-01-05', 6800000, 5, '重组α-半乳糖苷酶A酶替代疗法'],
       ['rd5', '抗感染药物研发', '新型抗生素-AN501', '小分子化学药', '多重耐药菌感染', '张伟', 'rejected', '2025-06-18', 4500000, 0, '针对革兰氏阴性耐药菌的新型头孢菌素类抗生素'],
     ];
-    projects.forEach(p => insertProject.run(...p));
+    for (const p of projects) {
+      await db.run(insertProject, ...p);
+    }
 
     const patentChecks = [
       ['pc1', 'rd1', '2025-03-18', 28, 
@@ -88,7 +96,6 @@ const seedDB = async () => {
           patents: [
             { patentNumber: 'CN106787654', title: '一种EGFR抑制剂晶体形式及其制备方法', similarity: 72, applicant: '江苏豪森药业', publishDate: '2019-05-20' },
             { patentNumber: 'US10124017', title: '第三代EGFR酪氨酸激酶抑制剂', similarity: 65, applicant: 'AstraZeneca', publishDate: '2018-11-13' },
-            { patentNumber: 'WO2021098765', title: 'EGFR抑制剂联合用药方案', similarity: 58, applicant: 'Pfizer', publishDate: '2021-05-27' },
           ],
           literatures: [
             { title: '第三代EGFR-TKI在非小细胞肺癌中的临床研究', author: 'Zhang et al.', journal: 'Lancet Oncology', similarity: 62, publishDate: '2024-08-20' },
@@ -98,12 +105,14 @@ const seedDB = async () => {
           overallRisk: 'high',
           patentRisk: '核心分子结构与现有专利高度相似，存在较大侵权风险',
           literatureRisk: '作用机制和临床方案已有大量文献报道，创新性不足',
-          suggestions: ['强烈建议重新设计分子结构', '考虑购买现有专利许可', '探索联合用药或新适应症方向', '进行专利稳定性分析和规避设计']
+          suggestions: ['强烈建议重新设计分子结构', '考虑购买现有专利许可', '探索联合用药或新适应症方向']
         }),
         'completed'
       ],
     ];
-    patentChecks.forEach(pc => insertPatentCheck.run(...pc));
+    for (const pc of patentChecks) {
+      await db.run(insertPatentCheck, ...pc);
+    }
 
     const registrations = [
       ['reg1', 'rd1', 'NDA-2026-001',
@@ -115,7 +124,6 @@ const seedDB = async () => {
           { name: '临床试验报告', required: true, provided: false, notes: 'III期临床总结报告预计下月完成' },
           { name: '药品说明书样稿', required: true, provided: true, notes: '已提供，待审核' },
           { name: '标签设计样稿', required: true, provided: true, notes: '已提供' },
-          { name: '生产现场检查准备资料', required: false, provided: false, notes: '待安排' },
         ]),
         85,
         JSON.stringify([
@@ -128,7 +136,9 @@ const seedDB = async () => {
         'submitted'
       ],
     ];
-    registrations.forEach(r => insertRegistration.run(...r));
+    for (const r of registrations) {
+      await db.run(insertRegistration, ...r);
+    }
 
     const clinicalTrials = [
       ['ct1', 'rd1', 'GLP-1-XL001 III期临床试验', 'III', '2025-06-01', 500, 420,
@@ -158,7 +168,9 @@ const seedDB = async () => {
         ])
       ],
     ];
-    clinicalTrials.forEach(ct => insertClinicalTrial.run(...ct));
+    for (const ct of clinicalTrials) {
+      await db.run(insertClinicalTrial, ...ct);
+    }
 
     const batches = [
       ['b1', 'rd1', 'B202601001', '2026-01-15', '2028-01-14', 'completed', 0,
@@ -212,7 +224,9 @@ const seedDB = async () => {
         '刘芳', '冻干制剂车间A线'
       ],
     ];
-    batches.forEach(b => insertBatch.run(...b));
+    for (const b of batches) {
+      await db.run(insertBatch, ...b);
+    }
 
     const qualityTests = [
       ['qt1', 'rd1', 'b1', 'intermediate', '2026-01-16', '陈明', 'passed',
@@ -247,24 +261,28 @@ const seedDB = async () => {
         'S202601004-02'
       ],
     ];
-    qualityTests.forEach(qt => insertQualityTest.run(...qt));
+    for (const qt of qualityTests) {
+      await db.run(insertQualityTest, ...qt);
+    }
 
     const deviations = [
       ['d1', 'b4', 'qt3', 'B202601004批成品检验pH值、含量、纯度、水分四项指标不合格', 
         '待调查，可能原因：1) 冻干工艺参数偏离 2) 原料质量波动 3) 储存条件不当',
-        '', '', 'open', 0, '2026-02-04 10:30:00', '赵雪'],
+        '', '', 'open', 0, null, '赵雪'],
       ['d2', 'b3', null, '灌装过程中出现2支装量超标，已单独隔离',
         '灌装设备精度问题，第1234支和第4567支装量超出±2%范围',
         '1) 校准灌装设备 2) 更换磨损的灌装泵密封圈',
         '1) 制定设备预防性维护计划 2) 增加中间装量检查频次',
-        'investigating', 0, '2026-01-26 14:20:00', '赵雪'],
+        'investigating', 0, null, '赵雪'],
       ['d3', 'b2', null, '原料称量时发现标识不清的包装',
         '供应商运输时标签脱落，导致1桶甘露醇无法确认批号',
         '1) 退回供应商 2) 与合格库存物料分开存放',
         '1) 加强来料验收检查 2) 要求供应商改进包装',
-        'action_taken', 0, '2026-01-21 09:15:00', '赵雪'],
+        'action_taken', 0, null, '赵雪'],
     ];
-    deviations.forEach(d => insertDeviation.run(...d));
+    for (const d of deviations) {
+      await db.run(insertDeviation, ...d);
+    }
 
     const changeRequests = [
       ['cr1', 'rd1', 'process', 'XL001原料药干燥温度调整',
@@ -277,8 +295,7 @@ const seedDB = async () => {
           { id: 'as3', changeId: 'cr1', stepNumber: 3, approverRole: '生产主管', approver: '', status: 'pending', comments: '', approveDate: null },
           { id: 'as4', changeId: 'cr1', stepNumber: 4, approverRole: '变更控制专员', approver: '', status: 'pending', comments: '', approveDate: null },
         ]),
-        1, JSON.stringify([]),
-        '2026-02-25 10:00:00'
+        1, JSON.stringify([])
       ],
       ['cr2', 'rd2', 'material', 'AB201制剂处方中交联聚维酮型号变更',
         '原型号XL-10供应不稳定，拟更换为XL-30',
@@ -288,8 +305,7 @@ const seedDB = async () => {
           { id: 'as5', changeId: 'cr2', stepNumber: 1, approverRole: '研发人员', approver: '', status: 'pending', comments: '', approveDate: null },
           { id: 'as6', changeId: 'cr2', stepNumber: 2, approverRole: '质量负责人', approver: '', status: 'pending', comments: '', approveDate: null },
         ]),
-        1, JSON.stringify([]),
-        '2026-02-28 15:30:00'
+        1, JSON.stringify([])
       ],
       ['cr3', 'rd1', 'equipment', '冻干机温度探头校准周期调整',
         '原校准周期6个月，根据历史数据建议延长至12个月',
@@ -300,11 +316,12 @@ const seedDB = async () => {
           { id: 'as8', changeId: 'cr3', stepNumber: 2, approverRole: '质量负责人', approver: '赵雪', status: 'approved', comments: '同意延长，需加强日常巡检', approveDate: '2025-12-20' },
           { id: 'as9', changeId: 'cr3', stepNumber: 3, approverRole: '变更控制专员', approver: '孙涛', status: 'approved', comments: '批准实施，需完成培训', approveDate: '2025-12-25' },
         ]),
-        1, JSON.stringify(['u4', 'u5']),
-        '2025-12-10 09:00:00'
+        1, JSON.stringify(['u4', 'u5'])
       ],
     ];
-    changeRequests.forEach(cr => insertChangeRequest.run(...cr));
+    for (const cr of changeRequests) {
+      await db.run(insertChangeRequest, ...cr);
+    }
 
     const productReleases = [
       ['pr1', 'rd1', 'b1', '2026-01-25',
@@ -327,7 +344,9 @@ const seedDB = async () => {
         null, null, 'pending', 0, 1
       ],
     ];
-    productReleases.forEach(pr => insertProductRelease.run(...pr));
+    for (const pr of productReleases) {
+      await db.run(insertProductRelease, ...pr);
+    }
 
     const dailyReports = [
       ['dr1', '2026-06-05', 4, 75, 1, 1, 0,
@@ -353,7 +372,9 @@ const seedDB = async () => {
         })
       ],
     ];
-    dailyReports.forEach(dr => insertDailyReport.run(...dr));
+    for (const dr of dailyReports) {
+      await db.run(insertDailyReport, ...dr);
+    }
 
     const notifications = [
       ['n1', 'patent_check', '专利查重完成 - 高风险预警', 'AB201项目专利查重完成，相似度67%，存在较高侵权风险，请立即查看报告并采取相应措施。', '张伟', 0, 'rnd', 'rd2', 1, '专利查重报告_PC2.pdf'],
@@ -364,16 +385,24 @@ const seedDB = async () => {
       ['n6', 'daily_report', '2026-06-05 质量日报已生成', '昨日共生产4批产品，一次合格率75.0%，新增偏差1起。请查看详细报告。', '周总', 0, 'daily_report', 'dr1', 1, '质量日报_20260605.pdf'],
       ['n7', 'patent_check', '专利查重完成 - 低风险', 'XL001项目专利查重完成，相似度28%，风险较低，建议申请PCT国际专利。', '张伟', 1, 'rnd', 'rd1', 1, '专利查重报告_PC1.pdf'],
     ];
-    notifications.forEach(n => insertNotification.run(...n));
-  });
+    for (const n of notifications) {
+      await db.run(insertNotification, ...n);
+    }
 
-  transaction();
-  console.log('✅ 数据库种子数据插入成功');
-  console.log('📝 默认密码: 123456');
-  console.log('👤 测试账号: zhangwei@pharma.com (研发人员)');
-  console.log('👤 测试账号: lina@pharma.com (注册专员)');
-  console.log('👤 测试账号: chenming@pharma.com (质检员)');
-  console.log('👤 测试账号: zhouzong@pharma.com (管理层)');
+    await db.run('COMMIT');
+    console.log('✅ 数据库种子数据插入成功');
+    console.log('📝 默认密码: 123456');
+    console.log('👤 测试账号: zhangwei@pharma.com (研发人员)');
+    console.log('👤 测试账号: lina@pharma.com (注册专员)');
+    console.log('👤 测试账号: chenming@pharma.com (质检员)');
+    console.log('👤 测试账号: zhouzong@pharma.com (管理层)');
+  } catch (err) {
+    await db.run('ROLLBACK');
+    console.error('❌ 种子数据插入失败:', err);
+    throw err;
+  } finally {
+    await db.close();
+  }
 };
 
 seedDB().catch(console.error);

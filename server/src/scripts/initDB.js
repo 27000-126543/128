@@ -1,7 +1,10 @@
-import db from '../config/database.js';
+import 'dotenv/config';
+import initDB from '../config/database.js';
 
-const initDB = () => {
-  db.exec(`
+const createTables = async () => {
+  const db = await initDB();
+
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -182,8 +185,9 @@ const initDB = () => {
   `);
 
   console.log('✅ 数据库表创建成功');
+  await db.close();
 };
 
-initDB();
+createTables().catch(console.error);
 
-export default initDB;
+export default createTables;
