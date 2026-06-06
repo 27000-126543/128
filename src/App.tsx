@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { useEffect } from "react";
 import Layout from "@/components/Layout";
 import Login from "@/pages/Login";
@@ -34,19 +34,11 @@ const ProtectedRoute = ({ children, permission }: { children: React.ReactNode; p
 };
 
 const AppRoutes = () => {
-  const { isAuthenticated } = useStore();
-  const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
     initializeAuth();
   }, []);
-
-  useEffect(() => {
-    if (!isAuthenticated && location.pathname !== '/login') {
-      navigate('/login', { state: { from: location } });
-    }
-  }, [isAuthenticated, location.pathname, navigate]);
 
   return (
     <Routes>
